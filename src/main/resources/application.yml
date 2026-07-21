@@ -1,0 +1,63 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: sigma-event-router
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: sigma-event-router
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+  datasource:
+    url: ${MYSQL_URL:jdbc:mysql://localhost:3306/sigma_events}
+    username: ${MYSQL_USER:sigma}
+    password: ${MYSQL_PASSWORD:sigma}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: 10
+      pool-name: sigma-event-router-pool
+  jpa:
+    hibernate:
+      ddl-auto: ${JPA_DDL_AUTO:update}
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: false
+
+router:
+  status-ttl: 24h
+  topics:
+    inbound: events.inbound
+    deadletter: events.deadletter
+  downstream:
+    connect-timeout-ms: 2000
+    response-timeout-ms: 5000
+    max-attempts: 3
+  routes:
+    - type: order.created
+      url: ${ROUTE_ORDERS_URL:http://localhost:9099/hooks/orders}
+    - type: user.signup
+      url: ${ROUTE_USERS_URL:http://localhost:9099/hooks/users}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  metrics:
+    tags:
+      application: sigma-event-router
+
+logging:
+  level:
+    io.sigmax.eventrouter: INFO
