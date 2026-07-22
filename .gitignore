@@ -4,3 +4,6 @@ target/
 *.iml
 .vscode/
 .DS_Store
+
+# Local secrets / env — never commit (Compose auto-loads .env for ${VAR} interpolation)
+.env
