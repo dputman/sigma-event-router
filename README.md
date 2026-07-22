@@ -1,8 +1,12 @@
 # sigma-event-router
 
-Next-generation event ingestion + routing service from the Sigma-X platform. Events are submitted
+Event ingestion + routing service from the Sigma-X platform. Events are submitted
 over HTTP, buffered on Kafka, routed to downstream webhooks over Apache HttpClient, and tracked in
 Redis. Undeliverable events are dead-lettered.
+
+> **Runtime target:** built as a **WAR** and deployed to an external **Tomcat 9** (Servlet 4.0 /
+> `javax.servlet`) on **JDK 11**. That container pins the stack to the last `javax`-namespace,
+> Java-11-capable Spring generation (Spring Boot 2.7). See the [Docker](#docker) section.
 
 ```
 HTTP POST ──▶ EventController ──▶ Kafka (events.inbound) ──▶ EventConsumer
@@ -20,26 +24,27 @@ Two persistence tiers with different lifetimes: **Redis** holds ephemeral, TTL'd
 idempotency claims; **MySQL** holds a durable journal of terminal outcomes (delivered / no-route /
 dead-lettered) that outlives the Redis TTL and is queryable.
 
-## Stack (next-gen generation from the dependency audit)
+## Stack
 
 | Concern      | Library                                                        |
 |--------------|----------------------------------------------------------------|
-| Server / HTTP in | Spring Boot 4.0.2 / Spring 7.0.3, embedded Tomcat 11       |
-| Queue        | Kafka clients 4.1.1 + spring-kafka 4.0.2                       |
-| Persistence  | Redis via Lettuce 6.8.2 + spring-data-redis 4.0.2 (ephemeral) |
-| Persistence  | MySQL via Spring Data JPA / Hibernate + HikariCP, `com.mysql:mysql-connector-j` (durable journal) |
+| Server / HTTP in | Spring Boot 2.7.18 / Spring 5.3.x, WAR on external Tomcat 9 |
+| Queue        | Kafka clients 3.x + spring-kafka 2.8.x                         |
+| Persistence  | Redis via Lettuce + spring-data-redis 2.7.x (ephemeral)       |
+| Persistence  | MySQL via Spring Data JPA / Hibernate + HikariCP, `mysql:mysql-connector-java` (durable journal) |
 | HTTP out     | Apache HttpClient 4.5.5 / HttpCore 4.4.16                      |
-| Serialization| Jackson 2.20.x                                                 |
+| Serialization| Jackson 2.13.x                                                 |
 | Observability| Micrometer + Prometheus (Actuator)                            |
-| Runtime      | Java 17+                                                        |
+| Runtime      | Java 11 (records / `Stream.toList()` avoided — Java 16+ only)  |
 
 ## Build & test
 
 ```bash
-mvn clean package        # compiles, runs unit tests, builds the executable jar
+mvn clean package        # compiles, runs unit tests, builds target/sigma-event-router.war
 ```
 
 The unit tests (`EventRoutingServiceTest`) mock all I/O, so no broker/Redis is needed to build.
+Build on JDK 11 (the runtime target); newer JDKs are not supported by this Spring generation.
 
 ## Run
 
@@ -60,6 +65,27 @@ override with `JPA_DDL_AUTO`).
 
 Override endpoints with env vars: `KAFKA_BOOTSTRAP_SERVERS`, `REDIS_HOST`, `REDIS_PORT`,
 `MYSQL_URL`, `MYSQL_USER`, `MYSQL_PASSWORD`, `ROUTE_ORDERS_URL`, `ROUTE_USERS_URL`.
+
+## Docker
+
+The [`Dockerfile`](Dockerfile) is a two-stage build: it compiles/tests/packages the WAR on a JDK 11
+Maven image, then drops it into `tomcat:9.0.86-jdk11-corretto-al2` as `ROOT.war` (so the app serves
+at `/`). Spring Boot 2.7's `SpringBootServletInitializer` bootstraps the app under the external
+Tomcat 9 container.
+
+```bash
+docker build -t sigma-event-router:latest .
+
+docker run --rm -p 8080:8080 \
+  -e KAFKA_BOOTSTRAP_SERVERS=host.docker.internal:9092 \
+  -e REDIS_HOST=host.docker.internal \
+  -e MYSQL_URL=jdbc:mysql://host.docker.internal:3306/sigma_events \
+  -e MYSQL_USER=sigma -e MYSQL_PASSWORD=sigma \
+  sigma-event-router:latest
+```
+
+Backing services (Kafka, Redis, MySQL) must be reachable from the container; without them the Spring
+context fails to start on a datasource/broker connection. See the env vars below for all overrides.
 
 ## API
 

@@ -1,0 +1,83 @@
+# Brings up sigma-event-router with its backing services on one Docker network.
+#
+# The key fix for the "Connection to node 1 (localhost/127.0.0.1:9092)" error is Kafka's
+# ADVERTISED_LISTENERS: the app connects via the internal listener PLAINTEXT://kafka:9092, and
+# Kafka advertises that same reachable name back to clients (not localhost). A second HOST listener
+# on localhost:29092 lets tools on your host machine talk to the same broker.
+#
+#   docker compose up --build
+
+services:
+  kafka:
+    image: apache/kafka:4.1.1
+    hostname: kafka
+    ports:
+      - "29092:29092"   # host access: bootstrap-servers=localhost:29092
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      # Internal (docker network) + controller + host-facing listeners
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093,HOST://0.0.0.0:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,HOST://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,HOST:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+
+  redis:
+    image: redis:7
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  mysql:
+    image: mysql:8.4
+    ports:
+      - "3306:3306"
+    environment:
+      MYSQL_DATABASE: sigma_events
+      MYSQL_USER: sigma
+      MYSQL_PASSWORD: sigma
+      MYSQL_ROOT_PASSWORD: root
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-psigma", "-usigma"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      # Reach each service by its compose service name over the shared network.
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      MYSQL_URL: jdbc:mysql://mysql:3306/sigma_events
+      MYSQL_USER: sigma
+      MYSQL_PASSWORD: sigma
+      # HUD SDK java agent (attached via CATALINA_OPTS in the Dockerfile). The agent detaches at
+      # startup unless both are set. Supply via your shell/.env, e.g. HUD_KEY=... docker compose up.
+      HUD_SERVICE: sigma-event-router
+      HUD_KEY: ${HUD_KEY:-}
+    depends_on:
+      kafka:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy

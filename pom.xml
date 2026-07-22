@@ -5,35 +5,37 @@
     <modelVersion>4.0.0</modelVersion>
 
     <!--
-      Next-gen platform generation from the Sigma-X runtime dependency audit:
-      Spring Boot 4.0.2 / Spring 7.0.3, Kafka 4.1.1 + spring-kafka 4.0.2,
-      Lettuce 6.8.2 + spring-data-redis 4.0.2, Apache HttpClient 4.5.5, Jackson 2.20.x.
-      Java 17 baseline (Spring Boot 4 minimum).
+      Legacy-runtime generation: this service is built as a WAR and deployed to an external
+      Tomcat 9 (Servlet 4.0 / javax.servlet) on JDK 11. That runtime pins the stack to the last
+      javax-namespace, Java-11-capable Spring generation:
+      Spring Boot 2.7.18 / Spring 5.3.x, Kafka 3.x + spring-kafka 2.8.x,
+      Lettuce + spring-data-redis 2.7.x, Apache HttpClient 4.5.x, Jackson 2.13.x.
+      NB: records / Stream.toList() (Java 16+) are unavailable on JDK 11, so DTOs are plain classes.
     -->
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>4.0.2</version>
+        <version>2.7.18</version>
         <relativePath/>
     </parent>
 
     <groupId>io.sigmax</groupId>
     <artifactId>sigma-event-router</artifactId>
     <version>1.0.0</version>
+    <packaging>war</packaging>
     <name>sigma-event-router</name>
-    <description>Next-gen event routing service (Spring Boot 4 / Kafka 4 / Redis / Apache HttpClient)</description>
+    <description>Event routing service (Spring Boot 2.7 / Kafka / Redis / Apache HttpClient), deployed as a WAR to Tomcat 9</description>
 
     <properties>
-        <java.version>17</java.version>
-        <!-- Doc-specified overrides for this service's resolved tree -->
-        <kafka.version>4.1.1</kafka.version>
-        <lettuce.version>6.8.2.RELEASE</lettuce.version>
+        <java.version>11</java.version>
+        <!-- Keep classic Apache HttpClient 4.5 (HC4) pinned; the rest is platform-managed. -->
         <apache-httpclient.version>4.5.5</apache-httpclient.version>
         <apache-httpcore.version>4.4.16</apache-httpcore.version>
+        <mysql-connector.version>8.0.33</mysql-connector.version>
     </properties>
 
     <dependencies>
-        <!-- Server / inbound HTTP: Spring MVC on embedded Tomcat 11 -->
+        <!-- Server / inbound HTTP: Spring MVC on Tomcat 9 (Servlet 4.0) -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>
@@ -43,10 +45,18 @@
             <artifactId>spring-boot-starter-validation</artifactId>
         </dependency>
 
-        <!-- Queue: Kafka 4 producer/consumer via spring-kafka -->
+        <!-- WAR deployment: the servlet container is provided by the external Tomcat, so the
+             embedded Tomcat is compile/provided-only and excluded from the packaged WAR. -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-kafka</artifactId>
+            <artifactId>spring-boot-starter-tomcat</artifactId>
+            <scope>provided</scope>
+        </dependency>
+
+        <!-- Queue: Kafka producer/consumer via spring-kafka (version managed by Spring Boot 2.7) -->
+        <dependency>
+            <groupId>org.springframework.kafka</groupId>
+            <artifactId>spring-kafka</artifactId>
         </dependency>
 
         <!-- Persistence: Redis via Lettuce / Spring Data Redis (ephemeral status/idempotency) -->
@@ -55,15 +65,15 @@
             <artifactId>spring-boot-starter-data-redis</artifactId>
         </dependency>
 
-        <!-- Persistence: MySQL via Spring Data JPA / Hibernate + HikariCP (durable event journal).
-             Modern mysql-connector-j coordinate; version managed by the Spring Boot 4 platform. -->
+        <!-- Persistence: MySQL via Spring Data JPA / Hibernate + HikariCP (durable event journal). -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-data-jpa</artifactId>
         </dependency>
         <dependency>
-            <groupId>com.mysql</groupId>
-            <artifactId>mysql-connector-j</artifactId>
+            <groupId>mysql</groupId>
+            <artifactId>mysql-connector-java</artifactId>
+            <version>${mysql-connector.version}</version>
             <scope>runtime</scope>
         </dependency>
 
@@ -100,13 +110,8 @@
             <artifactId>spring-kafka-test</artifactId>
             <scope>test</scope>
         </dependency>
-        <!-- @DataJpaTest slice (modularized in Spring Boot 4) + embedded DB so the JPA repository
-             test needs no running MySQL. -->
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-data-jpa-test</artifactId>
-            <scope>test</scope>
-        </dependency>
+        <!-- @DataJpaTest slice is provided by spring-boot-starter-test's autoconfigure module in
+             Spring Boot 2.7; an embedded H2 stands in for MySQL so the repository test needs no server. -->
         <dependency>
             <groupId>com.h2database</groupId>
             <artifactId>h2</artifactId>
@@ -115,6 +120,8 @@
     </dependencies>
 
     <build>
+        <!-- Stable WAR name so the Dockerfile / Tomcat deploy path is deterministic. -->
+        <finalName>sigma-event-router</finalName>
         <plugins>
             <plugin>
                 <groupId>org.springframework.boot</groupId>

@@ -6,7 +6,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
-import tools.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
  * Publishes event envelopes to Kafka. Events are keyed by id so all activity for one event lands on
@@ -39,6 +40,14 @@ public class EventProducer {
     }
 
     private void send(String topic, EventEnvelope envelope) {
-        kafkaTemplate.send(topic, envelope.id(), objectMapper.writeValueAsString(envelope));
+        String message;
+        try {
+            // Jackson 2's writeValueAsString throws a checked JsonProcessingException (unlike the
+            // unchecked Jackson 3 variant this was ported from).
+            message = objectMapper.writeValueAsString(envelope);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Failed to serialize event " + envelope.id(), e);
+        }
+        kafkaTemplate.send(topic, envelope.id(), message);
     }
 }

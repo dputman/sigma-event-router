@@ -7,7 +7,7 @@ import io.sigmax.eventrouter.domain.DeliveryStatus;
 import io.sigmax.eventrouter.domain.EventEnvelope;
 import io.sigmax.eventrouter.messaging.EventProducer;
 import io.sigmax.eventrouter.persistence.EventStateRepository;
-import jakarta.validation.Valid;
+import javax.validation.Valid;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
